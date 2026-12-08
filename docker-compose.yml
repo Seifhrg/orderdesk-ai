@@ -1,0 +1,88 @@
+# OrderDesk AI: local development services
+# Start everything with:  make up
+
+name: orderdesk # fixed project name, whatever the folder is called
+
+services:
+  # ── Our application database (emails, drafts, vectors, agent state) ──
+  app-db:
+    image: pgvector/pgvector:pg16 # Postgres 16 with the pgvector extension pre-installed
+    container_name: orderdesk-app-db
+    environment:
+      POSTGRES_USER: ${APP_DB_USER}
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD}
+      POSTGRES_DB: ${APP_DB_NAME}
+    ports:
+      - "127.0.0.1:${APP_DB_PORT:-5433}:5432" # laptop port (from .env) : container port
+    volumes:
+      - app-db-data:/var/lib/postgresql/data # data survives restarts
+      - ./infra/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro # runs once, on first start
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${APP_DB_USER} -d ${APP_DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # ── Queue between the API and the workers ──
+  redis:
+    image: redis:7-alpine
+    container_name: orderdesk-redis
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # ── Fake email server: send test emails to it, read them in the browser ──
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: orderdesk-mailpit
+    ports:
+      - "127.0.0.1:8025:8025" # web inbox  → http://localhost:8025
+      - "127.0.0.1:1025:1025" # SMTP       → send emails to localhost:1025
+    restart: unless-stopped
+
+  # ── The "client's" ERP: its own database, separate from ours ──
+  odoo-db:
+    image: postgres:16
+    container_name: orderdesk-odoo-db
+    environment:
+      POSTGRES_USER: ${ODOO_DB_USER}
+      POSTGRES_PASSWORD: ${ODOO_DB_PASSWORD}
+      POSTGRES_DB: postgres
+    volumes:
+      - odoo-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${ODOO_DB_USER} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  odoo:
+    image: odoo:19.0 # official image; Odoo 20 also exists, we pin 19 on purpose
+    container_name: orderdesk-odoo
+    depends_on:
+      odoo-db:
+        condition: service_healthy # wait until its database is ready
+    environment:
+      HOST: odoo-db # services reach each other by service name
+      USER: ${ODOO_DB_USER}
+      PASSWORD: ${ODOO_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:8069:8069" # Odoo web → http://localhost:8069
+    volumes:
+      - odoo-data:/var/lib/odoo # attachments and sessions
+    restart: unless-stopped
+
+volumes:
+  app-db-data:
+  redis-data:
+  odoo-db-data:
+  odoo-data:

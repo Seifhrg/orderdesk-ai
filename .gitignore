@@ -1,0 +1,22 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+.next/
+
+# Generated
+evals/reports/*.md
+evals/reports/*.csv
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
